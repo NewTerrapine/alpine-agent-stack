@@ -2,11 +2,14 @@
 
 Modular **CrewAI** multi-agent workflows and **Open WebUI** on **Alpine Linux** using **`uv`**.
 
+Supports both **x86_64** and **aarch64** (Apple Silicon, ARM servers, Raspberry Pi 4/5, etc.).
+
 ---
 
 ## 🏗️ Architecture & Features
 
 - **Alpine Linux Native**: Designed for minimal footprint (`apk` package management, `musl` C-runtime compatibility, and POSIX `/bin/sh` shell execution).
+- **Architecture-aware**: Host setup script detects `x86_64` / `aarch64` and installs the correct official musl binary of `uv`.
 - **Blazing Fast Package Management (`uv`)**: Uses `uv` and `uv tool` for zero-overhead, isolated Python environment management without system bloat.
 - **Task-Level Tool Scoping**: Prevents stochastic agent loops and cuts token consumption by scoping custom tools strictly at the task level.
 - **Structured Pydantic Schemas**: Standardized typed inputs and outputs for reliable agent execution and JSON output parsing.
@@ -19,9 +22,9 @@ Modular **CrewAI** multi-agent workflows and **Open WebUI** on **Alpine Linux** 
 ```
 .
 ├── README.md                  # Project documentation
-├── setup-alpine-stack.sh      # POSIX shell script to provision uv & global tools on Alpine
-├── Dockerfile                 # Multi-stage Alpine container build (python:3.12-alpine3.20 + uv)
-├── docker-compose.yml         # Container orchestration (Open WebUI :slim + Alpine Agent Runner)
+├── setup-alpine-stack.sh      # Architecture-aware POSIX setup (x86_64 + aarch64)
+├── Dockerfile                 # Alpine container build (python:3.12-alpine + official uv)
+├── docker-compose.yml         # Open WebUI :slim + Alpine Agent Runner
 ├── alpine_agent_config.py     # Centralized Pydantic configuration model
 ├── alpine_custom_tools.py     # BaseTool implementation with typed args_schema
 ├── alpine_crew_runner.py      # Core CrewAI execution pipeline (Process.sequential)
@@ -34,27 +37,28 @@ Modular **CrewAI** multi-agent workflows and **Open WebUI** on **Alpine Linux** 
 
 ### 1. Direct Host Installation (Alpine Linux)
 
-Run the automated host setup script to install dependencies, set up `uv`, and provision global CLI tools:
-
 ```bash
 chmod +x setup-alpine-stack.sh
 ./setup-alpine-stack.sh
 ```
 
+The script automatically detects your architecture and downloads the matching musl binary of `uv`.
+
 To run the standalone agent pipeline:
+
 ```bash
 python3 alpine_crew_runner.py
 ```
 
 ### 2. Containerized Deployment (Docker Compose)
 
-Deploy Open WebUI (`:slim` tag) and the Alpine agent runner in containerized isolation:
-
 ```bash
-docker compose up -d
+docker compose up -d --build
 ```
 
 Access Open WebUI at `http://localhost:3000`.
+
+Works on both amd64 and arm64 hosts (Docker multi-arch images).
 
 ---
 
@@ -67,6 +71,8 @@ Access Open WebUI at `http://localhost:3000`.
 
 ---
 
-## 🛡️ License & Maintenance
+## 🛡️ Notes & Troubleshooting
 
-Designed for cost-effective, memory-optimized AI orchestration on Alpine Linux and embedded environments.
+- **"Illegal instruction" on `uv --version`**: Usually means the wrong architecture binary was installed. Re-run the updated `setup-alpine-stack.sh` (it now forces the correct musl binary for aarch64 / x86_64).
+- The Dockerfile uses the official multi-arch `ghcr.io/astral-sh/uv` image, so container builds are architecture-safe.
+- Designed for cost-effective, memory-optimized AI orchestration on Alpine Linux and embedded environments.
