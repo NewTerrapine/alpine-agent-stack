@@ -1,30 +1,11 @@
 #!/bin/sh
 # Setup Script for Alpine Linux (BusyBox ash / sh compliant)
-# Architecture-aware: supports x86_64, aarch64, and i686
-# Installs uv (musl binary), system build dependencies, and modular AI agent stack.
+# No uv — uses apk + python3/pip only
+# Works on x86_64, aarch64, and i686
 
 set -e
 
-echo "=== [1/5] Detecting architecture and updating Alpine packages ==="
-ARCH=$(uname -m)
-case "$ARCH" in
-    x86_64|amd64)
-        UV_ARCH="x86_64-unknown-linux-musl"
-        ;;
-    aarch64|arm64)
-        UV_ARCH="aarch64-unknown-linux-musl"
-        ;;
-    i686|i386|x86)
-        UV_ARCH="i686-unknown-linux-musl"
-        ;;
-    *)
-        echo "Unsupported architecture: $ARCH"
-        echo "This script currently supports x86_64, aarch64, and i686."
-        exit 1
-        ;;
-esac
-echo "Detected architecture: $ARCH → uv target $UV_ARCH"
-
+echo "=== [1/4] Updating Alpine packages and installing dependencies ==="
 apk update
 apk add --no-cache \
     curl \
@@ -32,76 +13,47 @@ apk add --no-cache \
     ffmpeg \
     python3 \
     py3-pip \
+    py3-virtualenv \
     build-base \
     libffi-dev \
     openssl-dev \
     ca-certificates
 
-echo "=== [2/5] Installing uv (official musl binary for $UV_ARCH) ==="
-# Prefer direct GitHub release binary to avoid installer architecture detection issues on Alpine
-TMPDIR=$(mktemp -d)
-cd "$TMPDIR"
+echo "=== [2/4] Creating Python virtual environment ==="
+# Use a venv so we don't pollute the system Python
+VENV_DIR="${HOME}/.alpine-agent-venv"
+python3 -m venv "$VENV_DIR"
+. "$VENV_DIR/bin/activate"
 
-RELEASE_URL="https://github.com/astral-sh/uv/releases/latest/download/uv-${UV_ARCH}.tar.gz"
+echo "Python: $(python3 --version)"
+echo "pip:    $(pip --version)"
 
-echo "Downloading: $RELEASE_URL"
-if ! curl -LsSf -o uv.tar.gz "$RELEASE_URL"; then
-    echo "Direct download failed, falling back to official installer..."
-    curl -LsSf https://astral.sh/uv/install.sh | sh
-else
-    tar -xzf uv.tar.gz
-    # The tarball may contain the binaries directly or inside a directory
-    if [ -f uv ]; then
-        mkdir -p "$HOME/.local/bin"
-        mv uv uvx "$HOME/.local/bin/" 2>/dev/null || mv uv "$HOME/.local/bin/"
-    elif [ -d uv-* ]; then
-        mkdir -p "$HOME/.local/bin"
-        mv uv-*/uv uv-*/uvx "$HOME/.local/bin/" 2>/dev/null || true
-    else
-        # Some releases put binaries in the root of the extracted archive
-        find . -name "uv" -type f -exec mv {} "$HOME/.local/bin/" \;
-        find . -name "uvx" -type f -exec mv {} "$HOME/.local/bin/" \;
-    fi
-fi
+echo "=== [3/4] Installing Python packages ==="
+pip install --upgrade pip setuptools wheel
 
-# Ensure PATH
-export PATH="$HOME/.local/bin:$PATH"
-if [ -f "$HOME/.profile" ]; then
-    grep -q 'export PATH="$HOME/.local/bin:$PATH"' "$HOME/.profile" 2>/dev/null || \
-        echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.profile"
-fi
+# Core agent stack
+pip install \
+    crewai \
+    pydantic \
+    requests
 
-cd - >/dev/null
-rm -rf "$TMPDIR"
+# Open WebUI (optional — can also be run later)
+pip install open-webui || echo "Note: open-webui install failed or is heavy; you can install later if needed"
 
-echo "=== [3/5] Verifying uv Installation ==="
-if ! command -v uv >/dev/null 2>&1; then
-    echo "ERROR: uv not found in PATH after installation"
-    echo "PATH is currently: $PATH"
-    ls -la "$HOME/.local/bin/" 2>/dev/null || true
-    exit 1
-fi
-uv --version
-
-echo "=== [4/5] Installing Modular Agent Tools via uv tool ==="
-export UV_LINK_MODE=copy
-
-# Install CrewAI
-uv tool install crewai || echo "Warning: crewai install had issues (may already be present)"
-
-# Open WebUI (prefer uvx later if tool install fails)
-uv tool install open-webui --python 3.12 2>/dev/null || \
-    echo "Open WebUI will be launched via 'uvx --python 3.12 open-webui@latest' when needed"
-
-echo "=== [5/5] Environment Verification Complete ==="
-echo "Installed tools summary:"
-uv tool list 2>/dev/null || true
-
+echo "=== [4/4] Environment ready ==="
 echo ""
-echo "Setup finished successfully on $ARCH!"
+echo "Virtual environment created at: $VENV_DIR"
 echo ""
-echo "To run Open WebUI as a lightweight service:"
-echo "  DATA_DIR=~/.open-webui uvx --python 3.12 open-webui@latest serve"
+echo "To activate it later:"
+echo "  source $VENV_DIR/bin/activate"
 echo ""
-echo "To test the agent runner:"
+echo "To run the agent runner:"
+echo "  source $VENV_DIR/bin/activate"
 echo "  python3 alpine_crew_runner.py"
+echo ""
+echo "To run Open WebUI (if installed):"
+echo "  source $VENV_DIR/bin/activate"
+echo "  open-webui serve"
+echo "  # or: DATA_DIR=~/.open-webui open-webui serve"
+echo ""
+echo "Setup finished successfully!"
