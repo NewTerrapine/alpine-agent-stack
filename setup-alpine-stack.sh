@@ -1,6 +1,6 @@
 #!/bin/sh
 # Setup Script for Alpine Linux (BusyBox ash / sh compliant)
-# Architecture-aware: supports x86_64 and aarch64 (Apple Silicon / ARM servers)
+# Architecture-aware: supports x86_64, aarch64, and i686
 # Installs uv (musl binary), system build dependencies, and modular AI agent stack.
 
 set -e
@@ -14,9 +14,12 @@ case "$ARCH" in
     aarch64|arm64)
         UV_ARCH="aarch64-unknown-linux-musl"
         ;;
+    i686|i386|x86)
+        UV_ARCH="i686-unknown-linux-musl"
+        ;;
     *)
         echo "Unsupported architecture: $ARCH"
-        echo "This script currently supports x86_64 and aarch64 only."
+        echo "This script currently supports x86_64, aarch64, and i686."
         exit 1
         ;;
 esac
@@ -36,17 +39,10 @@ apk add --no-cache \
 
 echo "=== [2/5] Installing uv (official musl binary for $UV_ARCH) ==="
 # Prefer direct GitHub release binary to avoid installer architecture detection issues on Alpine
-UV_VERSION="latest"
 TMPDIR=$(mktemp -d)
 cd "$TMPDIR"
 
-# Resolve latest release tag if using "latest"
-if [ "$UV_VERSION" = "latest" ]; then
-    # Fallback to a known good recent version if the API call fails
-    RELEASE_URL="https://github.com/astral-sh/uv/releases/latest/download/uv-${UV_ARCH}.tar.gz"
-else
-    RELEASE_URL="https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${UV_ARCH}.tar.gz"
-fi
+RELEASE_URL="https://github.com/astral-sh/uv/releases/latest/download/uv-${UV_ARCH}.tar.gz"
 
 echo "Downloading: $RELEASE_URL"
 if ! curl -LsSf -o uv.tar.gz "$RELEASE_URL"; then
@@ -54,13 +50,17 @@ if ! curl -LsSf -o uv.tar.gz "$RELEASE_URL"; then
     curl -LsSf https://astral.sh/uv/install.sh | sh
 else
     tar -xzf uv.tar.gz
-    # The tarball usually contains a directory or the binaries directly
+    # The tarball may contain the binaries directly or inside a directory
     if [ -f uv ]; then
         mkdir -p "$HOME/.local/bin"
         mv uv uvx "$HOME/.local/bin/" 2>/dev/null || mv uv "$HOME/.local/bin/"
     elif [ -d uv-* ]; then
         mkdir -p "$HOME/.local/bin"
         mv uv-*/uv uv-*/uvx "$HOME/.local/bin/" 2>/dev/null || true
+    else
+        # Some releases put binaries in the root of the extracted archive
+        find . -name "uv" -type f -exec mv {} "$HOME/.local/bin/" \;
+        find . -name "uvx" -type f -exec mv {} "$HOME/.local/bin/" \;
     fi
 fi
 
@@ -77,6 +77,8 @@ rm -rf "$TMPDIR"
 echo "=== [3/5] Verifying uv Installation ==="
 if ! command -v uv >/dev/null 2>&1; then
     echo "ERROR: uv not found in PATH after installation"
+    echo "PATH is currently: $PATH"
+    ls -la "$HOME/.local/bin/" 2>/dev/null || true
     exit 1
 fi
 uv --version
